@@ -51,6 +51,7 @@ from custom_components.firewalla_local.const import (
     DOMAIN,
     SERVICE_ADMIN_EXECUTE,
     SERVICE_FIELD_ACCESS_POINT_ID,
+    SERVICE_FIELD_CONFIG_ENTRY_ID,
     SERVICE_FIELD_CONFIRM,
     SERVICE_FIELD_DRY_RUN,
     SERVICE_RESTART_ACCESS_POINT,
@@ -69,6 +70,15 @@ DOWNSTAIRS = "20:6D:31:00:00:02"
 CLIENT = "custom_components.firewalla_local.api.client.FirewallaApiClient."
 GO = {SERVICE_FIELD_DRY_RUN: False, SERVICE_FIELD_CONFIRM: True}
 SERVICES = (SERVICE_RESTART_BOX, SERVICE_RESTART_ACCESS_POINT)
+
+ENTRY_DATA = {
+    CONF_LICENSE: "license-123",
+    CONF_HOST: "192.168.200.1",
+    CONF_GID: "gid-123",
+    CONF_EID: "eid-123",
+    CONF_AID: "aid-123",
+    CONF_SYMMETRIC_KEY: KEY,
+}
 
 type Answer = Callable[[web.Request], Awaitable[web.Response]]
 
@@ -280,14 +290,7 @@ async def _house(
         domain=DOMAIN,
         unique_id="license-123",
         title="Firewalla",
-        data={
-            CONF_LICENSE: "license-123",
-            CONF_HOST: "192.168.200.1",
-            CONF_GID: "gid-123",
-            CONF_EID: "eid-123",
-            CONF_AID: "aid-123",
-            CONF_SYMMETRIC_KEY: KEY,
-        },
+        data=ENTRY_DATA,
     )
     entry.add_to_hass(hass)
     assets = {
@@ -495,6 +498,32 @@ async def test_a_restart_that_wasnt_taken_is_an_error(
             await house.restart(service, login, **GO)
 
     assert error.value.translation_key == "restart_failed"
+
+
+@pytest.mark.parametrize("service", SERVICES)
+async def test_a_box_that_was_away_at_the_start_is_said_so(
+    hass: HomeAssistant, service: str
+) -> None:
+    """Home Assistant started without the box, so nothing about it is loaded yet."""
+    entry = MockConfigEntry(domain=DOMAIN, data=ENTRY_DATA)
+    entry.add_to_hass(hass)
+    with patch(
+        CLIENT + "async_get_runtime_init_payload",
+        new=AsyncMock(side_effect=FirewallaConnectionError("away")),
+    ):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        user = await hass.auth.async_create_user("Owner", group_ids=[GROUP_ID_ADMIN])
+        for named in ({}, {SERVICE_FIELD_CONFIG_ENTRY_ID: entry.entry_id}):
+            with pytest.raises(ServiceValidationError) as error:
+                await hass.services.async_call(
+                    DOMAIN,
+                    service,
+                    {**GO, **named},
+                    blocking=True,
+                    context=Context(user_id=user.id),
+                    return_response=True,
+                )
+            assert error.value.translation_key == "config_entry_not_loaded"
 
 
 async def test_a_button_that_restarts_asks_for_the_login_that_presses_it(

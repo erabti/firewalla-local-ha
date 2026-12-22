@@ -574,6 +574,11 @@ _USAGE_HISTORY_REQUEST_SCOPE_HOST = "host"
 _USAGE_HISTORY_REQUEST_SCOPE_TAG = "tag"
 
 
+def _is_loaded(entry: FirewallaConfigEntry) -> bool:
+    """Return whether the entry finished its setup; until then it has no data."""
+    return getattr(entry, "runtime_data", None) is not None
+
+
 def _get_loaded_entry(
     hass: HomeAssistant,
     *,
@@ -584,7 +589,7 @@ def _get_loaded_entry(
     loaded_entries = [
         entry
         for entry in hass.config_entries.async_entries(DOMAIN)
-        if entry.runtime_data is not None
+        if _is_loaded(entry)
     ]
 
     if entry_id:
@@ -596,7 +601,7 @@ def _get_loaded_entry(
             raise _service_validation_error(
                 translation_key=TRANS_KEY_EXCEPTION_WRONG_INTEGRATION_ENTRY,
             )
-        if entry.runtime_data is None:
+        if not _is_loaded(entry):
             raise _service_validation_error(
                 translation_key=TRANS_KEY_EXCEPTION_CONFIG_ENTRY_NOT_LOADED,
             )
@@ -618,6 +623,11 @@ def _get_loaded_entry(
 
     if len(loaded_entries) == 1:
         return cast(FirewallaConfigEntry, loaded_entries[0])
+
+    if not loaded_entries:
+        raise _service_validation_error(
+            translation_key=TRANS_KEY_EXCEPTION_CONFIG_ENTRY_NOT_LOADED,
+        )
 
     raise _service_validation_error(
         translation_key=TRANS_KEY_EXCEPTION_MULTIPLE_ENTRIES_LOADED,

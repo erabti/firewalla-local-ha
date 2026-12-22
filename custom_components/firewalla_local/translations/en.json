@@ -1022,7 +1022,7 @@
       "message": "The requested Firewalla config entry was not found."
     },
     "config_entry_not_loaded": {
-      "message": "The requested Firewalla config entry is not loaded."
+      "message": "Firewalla is not connected to Home Assistant yet. Check that the box is on, then try again in a few minutes."
     },
     "invalid_duration": {
       "message": "The duration \"{duration}\" is invalid. Use values such as 30m, 4h, or 2d 4h 30m."
