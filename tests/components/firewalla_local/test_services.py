@@ -4990,8 +4990,8 @@ async def test_get_network_segment_usage_service_returns_summary_report(
         "top_upload_count": 1,
         "app_count": 0,
         "category_count": 0,
-        "total_download_bytes": 406504404,
-        "total_upload_bytes": 133546109,
+        "total_download_bytes": 1001430063 + 620781748,
+        "total_upload_bytes": 3730817840 + 133546109,
         "includes_series": False,
     }
     assert response["sections"]["devices"] == {
@@ -5001,26 +5001,26 @@ async def test_get_network_segment_usage_service_returns_summary_report(
                 "host_id": "00:AA:BB:CC:DD:26",
                 "host_name": "Plex Server",
                 "ip_address": "192.168.10.10",
-                "conn": 0,
-                "dns": None,
-                "dns_blocked": None,
-                "ip_blocked": None,
-                "ip_denied": None,
-                "ntp": None,
-                "download_bytes": 406504404,
-                "upload_bytes": 0,
+                "conn": 25161,
+                "dns": 2753,
+                "dns_blocked": 0,
+                "ip_blocked": 1,
+                "ip_denied": 0,
+                "ntp": 74,
+                "download_bytes": 1001430063,
+                "upload_bytes": 3730817840,
             },
             {
                 "host_id": "0C:85:E1:B0:1D:1C",
                 "host_name": "Office Phone",
                 "ip_address": "192.168.10.44",
-                "conn": 0,
-                "dns": None,
-                "dns_blocked": None,
-                "ip_blocked": None,
-                "ip_denied": None,
-                "ntp": None,
-                "download_bytes": 0,
+                "conn": 4730,
+                "dns": 1018,
+                "dns_blocked": 302,
+                "ip_blocked": 3258,
+                "ip_denied": 0,
+                "ntp": 12,
+                "download_bytes": 620781748,
                 "upload_bytes": 133546109,
             },
         ],
@@ -5085,13 +5085,11 @@ async def test_get_network_segment_usage_service_returns_summary_report(
         "unavailable_sections": [],
         "provenance": {
             "devices": {
-                "source": "derived",
-                "source_field": (
-                    "flows.appDetails|flows.recent|flows.download|flows.upload"
-                ),
+                "source": "direct",
+                "source_field": "hosts",
                 "note": (
-                    "Per-device activity is derived from richer flow families "
-                    "when raw host counters are sparse"
+                    "Per-device totals are the box's own counters for the last "
+                    "24 hours, whatever the selected window"
                 ),
             },
             "rankings": {

@@ -86,6 +86,10 @@ _HTTP_CONNECTION_CLOSE_VALUE: Final = "close"
 _COMMAND_ITEM_KEY: Final = "item"
 _COMMAND_VALUE_KEY: Final = "value"
 _COMMAND_GET_KEY: Final = "get"
+# With this set to 24, the box answers a network read with each device's totals
+# for the last 24 hours; without it every one of those totals is 0.
+_COMMAND_HOURBLOCK_KEY: Final = "hourblock"
+_NETWORK_DEVICE_TOTALS_HOURS: Final = 24
 _COMMAND_INIT_INCLUDE_INACTIVE_HOSTS_KEY: Final = "includeInactiveHosts"
 _COMMAND_SET_POLICY: Final = "policy"
 _COMMAND_POLICY_CREATE: Final = "policy:create"
@@ -981,7 +985,10 @@ class FirewallaApiClient:
         """Fetch one network-interface summary payload from the local runtime."""
         data_payload = await self._async_send_local_message_data(
             message_type=_GET_MESSAGE_TYPE,
-            data={_COMMAND_ITEM_KEY: "intf"},
+            data={
+                _COMMAND_ITEM_KEY: "intf",
+                _COMMAND_HOURBLOCK_KEY: _NETWORK_DEVICE_TOTALS_HOURS,
+            },
             target=network_uuid,
         )
         if not isinstance(data_payload, dict):

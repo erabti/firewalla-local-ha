@@ -2492,8 +2492,16 @@ def _serialize_network_segment_usage(
         window=window,
     )
     include_series = "series" in applied_include
-    device_rows = view.activity_hosts or tuple(
+    counted_hosts = tuple(
         host for host in view.hosts if _network_host_has_activity(host)
+    )
+    # The box's own counters add up to the network's total; the flows it lists
+    # are only the largest ones, so they stand in only when it counted nothing.
+    devices_counted = any(
+        host.download_bytes or host.upload_bytes for host in counted_hosts
+    )
+    device_rows = (
+        counted_hosts if devices_counted else view.activity_hosts or counted_hosts
     )
     serialized_top_download_hosts: list[JsonValueType] = [
         _serialize_network_host_ranking(host)
@@ -2557,7 +2565,7 @@ def _serialize_network_segment_usage(
         ),
     ]
     if serialized_devices:
-        if view.activity_hosts:
+        if view.activity_hosts and not devices_counted:
             provenance_items.append(
                 FirewallaReportProvenance(
                     section="devices",
@@ -2578,8 +2586,8 @@ def _serialize_network_segment_usage(
                     source="direct",
                     source_field="hosts",
                     note=(
-                        "Per-device totals come from the direct network "
-                        "interface payload"
+                        "Per-device totals are the box's own counters for the "
+                        "last 24 hours, whatever the selected window"
                     ),
                 )
             )

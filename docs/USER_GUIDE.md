@@ -718,6 +718,10 @@ report for a single network segment.
 - use `include=series` only when you need raw metric samples
 - public windows are `last_60_minutes`, `last_24_hours`, `last_30_days`, and
   `last_12_months`
+- `devices` always covers the last 24 hours, whatever the window: each device's
+  own counters on the box, which add up to the network's total. When the box
+  counted nothing, they are estimated from the listed flows and
+  `metadata.provenance.devices.source` is `derived` instead of `direct`
 
 ### Run internet speed test
 

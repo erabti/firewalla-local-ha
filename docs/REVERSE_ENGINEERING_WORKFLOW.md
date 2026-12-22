@@ -859,6 +859,11 @@ manager fetches `item=intf` once per poll (resilient to per-network failures —
 OpenVPN returns a 500 for `item=intf`, all others work) and the entity
 `network_usage` attribute, the `get_network_segment_report` usage section, and
 the `get_network_segment_usage` service all consume the same manager views.
+The read sends `hourblock: 24`: with it, the payload's `hosts` holds each
+device's own totals for the last 24 hours, and they add up exactly to the
+network's `newLast24` total. Without it the box answers 0 for every device, and
+the listed flows cover only the largest transfers (a twentieth of the real
+download on one live box).
 WAN networks have **no windowed source** — a WAN's `item=intf` windows are all
 zero and the box-wide init windows are aggregate (not per-WAN) — so a WAN
 `network_usage` carries only the **`monthly`** key (current calendar month from
