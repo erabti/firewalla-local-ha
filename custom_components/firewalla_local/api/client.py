@@ -12,8 +12,12 @@ import uuid
 from datetime import datetime
 from typing import Final
 
-from aiohttp import ClientSession
-from aiohttp.client_exceptions import ClientError
+from aiohttp import ClientSession, ClientTimeout
+from aiohttp.client_exceptions import (
+    ClientConnectorError,
+    ClientError,
+    ConnectionTimeoutError,
+)
 
 from ..const import (
     DEFAULT_INIT_TARGET,
@@ -43,6 +47,7 @@ from .exceptions import (
     FirewallaConnectionError,
     FirewallaLocalRuntimeNotReadyError,
     FirewallaProtocolError,
+    FirewallaResponseCodeError,
 )
 
 _FWMESSAGE_TYPE_MSG: Final = "msg"
@@ -97,6 +102,14 @@ _COMMAND_POLICY_DELETE: Final = "policy:delete"
 _COMMAND_POLICY_UPDATE: Final = "policy:update"
 _COMMAND_RUN_INTERNET_SPEED_TEST: Final = "runInternetSpeedtest"
 _COMMAND_WAKE_HOST: Final = "wol:wake"
+_COMMAND_RESTART_BOX: Final = "reboot"
+# The box hands this command to its access-point controller as it is.
+_COMMAND_ACCESS_POINT_CONTROLLER: Final = "fwapc"
+_ACCESS_POINT_RESTART_PATH: Final = "/control/reboot"
+_ACCESS_POINT_CONTROLLER_TIMEOUT_CODE: Final = 504
+# A box answers its own restart at once and waits 10 seconds for its
+# access-point controller.
+_RESTART_TIMEOUT: Final = ClientTimeout(total=None, sock_connect=5, sock_read=15)
 _COMMAND_DELETE_HOST: Final = "host:delete"
 _COMMAND_SET_HOST: Final = "host"
 _COMMAND_SET_HOST_DOMAIN: Final = "hostDomain"
@@ -315,6 +328,7 @@ class FirewallaApiClient:
         *,
         force_close: bool = False,
         log_level: int = logging.DEBUG,
+        client_timeout: ClientTimeout | None = None,
     ) -> tuple[int, str]:
         """Post an encrypted payload to the local runtime endpoint."""
         url = f"http://{self.host}:8833/v1/encipher/message/{self.gid}"
@@ -333,6 +347,7 @@ class FirewallaApiClient:
                 url,
                 json=payload,
                 headers=headers,
+                timeout=client_timeout or self._session.timeout,
             ) as response:
                 LOGGER.log(
                     log_level,
@@ -378,6 +393,7 @@ class FirewallaApiClient:
         force_close: bool = False,
         target: str = DEFAULT_INIT_TARGET,
         log_level: int = logging.DEBUG,
+        client_timeout: ClientTimeout | None = None,
     ) -> object:
         """Send a local Encipher message and return the decrypted data payload."""
         message = self._build_fwmessage(
@@ -398,6 +414,7 @@ class FirewallaApiClient:
             payload,
             force_close=force_close,
             log_level=log_level,
+            client_timeout=client_timeout,
         )
         if response_status == 401:
             LOGGER.debug(
@@ -409,6 +426,7 @@ class FirewallaApiClient:
                 payload,
                 force_close=force_close,
                 log_level=log_level,
+                client_timeout=client_timeout,
             )
             if response_status == 401:
                 raise FirewallaAuthError(
@@ -463,11 +481,9 @@ class FirewallaApiClient:
                 "Firewalla local runtime decrypted payload was not a JSON object"
             )
 
-        if decrypted_payload.get(_RAW_MESSAGE_CODE_KEY) != 200:
-            raise FirewallaProtocolError(
-                "Firewalla local runtime returned code "
-                f"{decrypted_payload.get(_RAW_MESSAGE_CODE_KEY)}"
-            )
+        response_code = decrypted_payload.get(_RAW_MESSAGE_CODE_KEY)
+        if response_code != 200:
+            raise FirewallaResponseCodeError(response_code)
 
         data_payload = decrypted_payload.get(_RAW_MESSAGE_DATA_KEY)
         return data_payload
@@ -667,6 +683,50 @@ class FirewallaApiClient:
             },
             target=target,
         )
+
+    async def async_restart_box(self) -> bool:
+        """Restart the box the way the Firewalla app does.
+
+        Return whether the box answered.
+        """
+        return await self._async_send_restart(_COMMAND_RESTART_BOX, {})
+
+    async def async_restart_access_point(self, access_point_id: str) -> bool:
+        """Restart one access point through the box's access-point controller.
+
+        Return whether the controller answered.
+        """
+        return await self._async_send_restart(
+            _COMMAND_ACCESS_POINT_CONTROLLER,
+            {
+                "method": "POST",
+                "path": _ACCESS_POINT_RESTART_PATH,
+                "body": {"uid": access_point_id},
+            },
+        )
+
+    async def _async_send_restart(self, item: str, value: dict[str, object]) -> bool:
+        """Send one restart command, never twice, and return if it was answered.
+
+        What restarts may be gone before it answers, so an answer that is lost
+        after the command was sent is not a failure. A box that can't be reached
+        or that refuses the command still raises.
+        """
+        try:
+            await self._async_send_local_message_data(
+                message_type=_COMMAND_MESSAGE_TYPE,
+                data={_COMMAND_ITEM_KEY: item, _COMMAND_VALUE_KEY: value},
+                client_timeout=_RESTART_TIMEOUT,
+            )
+        except FirewallaResponseCodeError as err:
+            if err.code == _ACCESS_POINT_CONTROLLER_TIMEOUT_CODE:
+                return False
+            raise
+        except FirewallaConnectionError as err:
+            if isinstance(err.__cause__, ClientConnectorError | ConnectionTimeoutError):
+                raise
+            return False
+        return True
 
     async def async_create_rule(self, template: FirewallaRuleTemplate) -> None:
         """Create one persistent rule from a stored template."""

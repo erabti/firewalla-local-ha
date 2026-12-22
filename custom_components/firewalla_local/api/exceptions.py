@@ -19,6 +19,15 @@ class FirewallaProtocolError(FirewallaApiError):
     """Raise when Firewalla returns an unexpected protocol payload."""
 
 
+class FirewallaResponseCodeError(FirewallaProtocolError):
+    """Raise when Firewalla answers with a code other than 200."""
+
+    def __init__(self, code: object) -> None:
+        """Keep the code, so a caller can tell one refusal from another."""
+        super().__init__(f"Firewalla local runtime returned code {code}")
+        self.code = code
+
+
 class FirewallaPairingTimeoutError(FirewallaProtocolError):
     """Raise when cloud pairing does not surface credentials before timing out."""
 

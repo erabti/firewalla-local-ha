@@ -1335,3 +1335,72 @@ admin_rollback_network_config:
         text:
       name: Config entry name (Optional)
       description: Use this to target one uniquely named Firewalla setup.
+
+restart_box:
+  name: Restart box
+  description: Restart the Firewalla box the way the Firewalla app does. The whole network is down for a few minutes. Only a signed-in administrator can call it. Dry run is the default.
+  fields:
+    dry_run:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Dry run
+      description: Defaults to true and returns what would restart without restarting it.
+    confirm:
+      required: false
+      example: false
+      selector:
+        boolean:
+      name: Confirm
+      description: Must be true together with dry_run false to restart.
+    config_entry_id:
+      required: false
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this to target one Firewalla setup when more than one is loaded.
+    config_entry_name:
+      required: false
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this to target one uniquely named Firewalla setup.
+
+restart_access_point:
+  name: Restart access point
+  description: Restart one AP7 access point. Its Wi-Fi is down for a few minutes. Only a signed-in administrator can call it. Dry run is the default.
+  fields:
+    access_point_id:
+      required: false
+      example: "20:6D:31:00:00:01"
+      selector:
+        text:
+      name: Access point ID
+      description: The asset_id from the get_wireless_status service. Optional when there is only one access point.
+    dry_run:
+      required: false
+      example: true
+      selector:
+        boolean:
+      name: Dry run
+      description: Defaults to true and returns what would restart without restarting it.
+    confirm:
+      required: false
+      example: false
+      selector:
+        boolean:
+      name: Confirm
+      description: Must be true together with dry_run false to restart.
+    config_entry_id:
+      required: false
+      selector:
+        text:
+      name: Config entry ID (Optional)
+      description: Use this to target one Firewalla setup when more than one is loaded.
+    config_entry_name:
+      required: false
+      selector:
+        text:
+      name: Config entry name (Optional)
+      description: Use this to target one uniquely named Firewalla setup.

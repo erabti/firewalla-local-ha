@@ -64,6 +64,8 @@ Services added after 1.0.0:
 - `firewalla_local.admin_read`
 - `firewalla_local.admin_execute`
 - `firewalla_local.admin_rollback_network_config`
+- `firewalla_local.restart_box`
+- `firewalla_local.restart_access_point`
 
 ## Installation
 
@@ -565,6 +567,11 @@ Guarded expert administration services:
 - `firewalla_local.admin_execute`
 - `firewalla_local.admin_rollback_network_config`
 
+Restart services, only for a signed-in administrator:
+
+- `firewalla_local.restart_box`
+- `firewalla_local.restart_access_point`
+
 ### Guarded local administration
 
 The expert administration surface covers the confirmed local catalog for device
@@ -673,6 +680,37 @@ installed integration permits; the exact fields inside each value are defined
 by the Firewalla firmware running on the box and can change with firmware.
 The complete static catalog and payload examples are in
 [`ADMIN_CONTROL.md`](ADMIN_CONTROL.md).
+
+### Restart the box or an access point
+
+Use `firewalla_local.restart_box` for the box, and
+`firewalla_local.restart_access_point` for one AP7. The network, or the access
+point's Wi-Fi, is down for a few minutes.
+
+- only a signed-in administrator can call them: other logins, automations, and
+  voice requests are refused
+- dry run is the default and returns what would restart; a restart needs
+  `dry_run: false` and `confirm: true`
+- `access_point_id` is the `asset_id` from `get_wireless_status`, and optional
+  when there is only one access point
+- `answered: false` in the response means the command was sent and the box went
+  away before it answered; it is never sent twice
+
+A button on a dashboard can call them with an ordinary template button. Any
+login can see and press such a button, but it restarts only when an
+administrator presses it:
+
+```yaml
+template:
+  - button:
+      - name: Restart router
+        device_class: restart
+        press:
+          - action: firewalla_local.restart_box
+            data:
+              dry_run: false
+              confirm: true
+```
 
 ### Get rule and runtime inventory
 

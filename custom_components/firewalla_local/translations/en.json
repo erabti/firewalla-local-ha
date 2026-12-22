@@ -988,6 +988,21 @@
     }
   },
   "exceptions": {
+    "access_point_not_found": {
+      "message": "No Firewalla access point matches the request."
+    },
+    "access_point_required": {
+      "message": "There is more than one access point. Choose one with its access point ID."
+    },
+    "restart_confirm_required": {
+      "message": "A restart cuts the network for a few minutes. Set confirm to true to proceed."
+    },
+    "restart_failed": {
+      "message": "Firewalla did not take the restart. Check the local connection and try again."
+    },
+    "restart_user_required": {
+      "message": "Only a signed-in administrator can restart Firewalla equipment, not an automation or a voice request."
+    },
     "admin_execute_failed": {
       "message": "The integration could not execute the Firewalla admin command. Check the local connection and command payload."
     },
@@ -1179,6 +1194,54 @@
     "admin_rollback_network_config": {
       "name": "Admin rollback network config",
       "description": "Plan or restore a raw network configuration snapshot kept in memory by the integration."
+    },
+    "restart_box": {
+      "name": "Restart box",
+      "description": "Restart the Firewalla box the way the Firewalla app does. The whole network is down for a few minutes. Only a signed-in administrator can call it. Dry run is the default.",
+      "fields": {
+        "dry_run": {
+          "name": "Dry run",
+          "description": "Defaults to true and returns what would restart without restarting it."
+        },
+        "confirm": {
+          "name": "Confirm",
+          "description": "Must be true together with dry_run false to restart."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this when you have more than one Firewalla setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this when setup names are unique. If names repeat, use Config Entry ID."
+        }
+      }
+    },
+    "restart_access_point": {
+      "name": "Restart access point",
+      "description": "Restart one AP7 access point. Its Wi-Fi is down for a few minutes. Only a signed-in administrator can call it. Dry run is the default.",
+      "fields": {
+        "access_point_id": {
+          "name": "Access point ID",
+          "description": "The asset_id from the get_wireless_status service. Optional when there is only one access point."
+        },
+        "dry_run": {
+          "name": "Dry run",
+          "description": "Defaults to true and returns what would restart without restarting it."
+        },
+        "confirm": {
+          "name": "Confirm",
+          "description": "Must be true together with dry_run false to restart."
+        },
+        "config_entry_id": {
+          "name": "Config entry ID (Optional)",
+          "description": "Use this when you have more than one Firewalla setup."
+        },
+        "config_entry_name": {
+          "name": "Config entry name (Optional)",
+          "description": "Use this when setup names are unique. If names repeat, use Config Entry ID."
+        }
+      }
     },
     "get_host_name_mapping": {
       "name": "Get host name mapping",
