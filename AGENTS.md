@@ -45,11 +45,14 @@ This repository is a standalone Home Assistant custom integration for Firewalla.
 Run these in this repository unless the task clearly does not affect code:
 
 ```bash
-python -m ruff check .
-python -m ruff format .
-python -m mypy custom_components/firewalla_local
-python -m pytest tests/ -v
+uv run --extra dev python -m ruff check .
+uv run --extra dev python -m ruff format .
+uv run --extra dev python -m mypy custom_components/firewalla_local
+uv run --extra dev python -m pytest tests/ -v
 ```
+
+`uv.lock` pins one test setup, kept in `.venv`. Don't add tools with
+`uv run --with`: uv then keeps another full copy of Home Assistant, about 650 MB.
 
 For focused work, narrower pytest scopes are allowed during iteration, but the final report should say what was and was not run.
 
