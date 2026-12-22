@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from homeassistant.components.switch import SwitchEntity
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
@@ -87,6 +88,9 @@ async def async_setup_entry(
 
 class FirewallaRuleSwitch(FirewallaEntity, SwitchEntity):
     """Expose one persisted Firewalla rule template as a switch."""
+
+    # A setting of the box, which Home Assistant leaves out of room-wide calls.
+    _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(
         self,
@@ -276,6 +280,8 @@ class FirewallaRuleSwitch(FirewallaEntity, SwitchEntity):
 class FirewallaSsidSwitch(FirewallaEntity, SwitchEntity):
     """Expose one Firewalla AP7 SSID (wireless network) toggle."""
 
+    # A setting of the box: switching off its room must not pause the Wi-Fi.
+    _attr_entity_category = EntityCategory.CONFIG
     _attr_translation_key = TRANS_KEY_ENTITY_SWITCH_SSID
 
     def __init__(self, entry: FirewallaConfigEntry, profile_uuid: str) -> None:
