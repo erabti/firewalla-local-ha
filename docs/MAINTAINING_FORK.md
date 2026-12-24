@@ -36,6 +36,7 @@ handler, message type, target, input shape, and effect are confirmed.
 ## Validate the merge
 
 ```bash
+uv sync --extra dev
 PATH="$PWD/.venv/bin:$PATH" bash ./utils/quick_lint.sh
 .venv/bin/python -m mypy custom_components/firewalla_local
 .venv/bin/python -m pytest tests/ -q

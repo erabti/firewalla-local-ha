@@ -19,6 +19,12 @@ dev = [
     "ruff>=0.11.0",
 ]
 
+[tool.uv]
+# The test plugin pins Home Assistant but not habluetooth, and newer ones break it.
+constraint-dependencies = ["habluetooth==7.1.2"]
+# Home Assistant needs at least this Python.
+environments = ["python_full_version >= '3.14.2'"]
+
 [tool.setuptools.packages.find]
 include = ["custom_components*"]
 
