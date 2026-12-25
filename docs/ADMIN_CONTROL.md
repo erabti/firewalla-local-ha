@@ -20,6 +20,8 @@ firmware may change the object required by an item.
 | `admin_read` | Run one allowlisted local `get` item and redact sensitive response fields |
 | `admin_execute` | Dry-run or execute one allowlisted local `set` or `cmd` item |
 | `admin_rollback_network_config` | Dry-run or restore a raw in-memory network snapshot by hash |
+| `restart_box` | Dry-run or restart the box ([Restarts](#restarts)) |
+| `restart_access_point` | Dry-run or restart one AP7 ([Restarts](#restarts)) |
 
 ## Read items
 
@@ -161,6 +163,29 @@ are bounded to five and are lost on integration reload or Home Assistant
 restart. `admin_read` can still retrieve Firewalla's native
 `networkConfigHistory` for external recovery.
 
+## Restarts
+
+The two restarts have their own services, because they need a stricter guard
+than the generic surface:
+
+- **Only a signed-in administrator can call them.** Home Assistant refuses every
+  other login with `Unauthorized`, also when that login runs a script or presses
+  a button that calls them. A call without a login (an automation, a voice
+  request) is refused too, so nothing restarts by itself.
+- `dry_run` defaults to `true` and returns the target. A restart needs
+  `dry_run: false` and `confirm: true`.
+- The command is sent once. A box that restarts may be gone before it answers,
+  so a lost answer is not an error: the response says `executed: true` with
+  `answered: false`. A box out of reach, or one that refuses, is an error.
+
+| Service | What the box gets | How that was confirmed |
+| --- | --- | --- |
+| `restart_box` | `cmd` item `reboot` | The `cmdHandler` case that the Firewalla app's Reboot uses; it runs `scripts/fire-reboot-normal` |
+| `restart_access_point` | `cmd` item `fwapc`, value `{"method": "POST", "path": "/control/reboot", "body": {"uid": "<access point MAC>"}}` | The box passes `fwapc` items on to its access-point controller as they are; the box's own `lap_reboot` shell alias makes the same call |
+
+Both work without the internet. To see that an access point did restart, read
+its `sysUptime` in the controller's `GET /v1/status/ap`.
+
 ## Safeguards
 
 - Unknown item names are rejected.
@@ -177,7 +202,8 @@ restart. `admin_read` can still retrieve Firewalla's native
 
 The generic admin surface intentionally excludes arbitrary shell execution,
 package installation, SSH key or password operations, migration archives,
-debug controls, reboot or shutdown, and firmware branch or upgrade operations.
-Those commands can expose credentials, run operating-system code, or remove the
-management path needed for rollback. `get_admin_capabilities` returns the exact
-excluded item names and reasons.
+debug controls, reboot or shutdown, the unchecked `fwapc` access-point
+pass-through, and firmware branch or upgrade operations. Those commands can
+expose credentials, run operating-system code, or remove the management path
+needed for rollback. A restart has [its own services](#restarts).
+`get_admin_capabilities` returns the exact excluded item names and reasons.

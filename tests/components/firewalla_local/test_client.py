@@ -2136,9 +2136,10 @@ async def test_get_network_interface_payload_sends_targeted_get_request() -> Non
                 network_uuid="5799d896-5e0f-40a5-a776-38a5d7746204"
             )
 
+    # Without the 24 the box answers 0 for every device's own totals.
     assert mock_send.await_args.kwargs == {
         "message_type": "get",
-        "data": {"item": "intf"},
+        "data": {"item": "intf", "hourblock": 24},
         "target": "5799d896-5e0f-40a5-a776-38a5d7746204",
     }
 

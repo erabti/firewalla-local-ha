@@ -368,6 +368,10 @@ class FirewallaWirelessManager(FirewallaBaseManager):
                 return ap
         return None
 
+    async def async_restart_access_point(self, asset_id: str) -> bool:
+        """Restart one access point and return whether its controller answered."""
+        return await self.client.async_restart_access_point(asset_id)
+
     def _build_ap_client_counts(self) -> dict[str, int]:
         """Return a per-AP client count map from the switchTopology tree."""
         raw_switch_topology = self._last_payload.get(_RAW_SWITCH_TOPOLOGY_KEY)

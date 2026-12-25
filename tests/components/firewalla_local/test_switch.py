@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -926,6 +928,56 @@ async def test_ssid_switch_turns_ssid_off_and_on(hass: HomeAssistant) -> None:
             mock_set_paused.await_args.args[0] == "f185dc47-2730-48a8-844c-b57aa31af4ba"
         )
         assert mock_set_paused.await_args.kwargs["paused"] is True
+
+
+async def test_a_room_wide_call_leaves_the_wireless_network_on(
+    hass: HomeAssistant,
+) -> None:
+    """Test that switching off the box's room does not pause a wireless network."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="license-123",
+        title="Firewalla (192.168.200.1)",
+        data={
+            CONF_LICENSE: "license-123",
+            CONF_HOST: "192.168.200.1",
+            CONF_GID: "gid-123",
+            CONF_EID: "eid-123",
+            CONF_AID: "aid-123",
+            CONF_SYMMETRIC_KEY: "symmetric-key",
+        },
+        options={},
+    )
+    entry.add_to_hass(hass)
+
+    with (
+        patch(
+            "custom_components.firewalla_local.api.client.FirewallaApiClient.async_get_runtime_init_payload",
+            new=AsyncMock(return_value=_ssid_runtime_payload()),
+        ),
+        patch(
+            "custom_components.firewalla_local.api.client.FirewallaApiClient.build_runtime_snapshot",
+            return_value=_snapshot_with_rule(None),
+        ),
+        patch(
+            "custom_components.firewalla_local.managers.wireless_manager.FirewallaWirelessManager.async_set_ssid_paused",
+            new=AsyncMock(return_value={}),
+        ) as mock_set_paused,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        entity = er.async_get(hass).async_get("switch.firewalla_ssid_castle_guest")
+        assert entity is not None and entity.device_id is not None
+        room = ar.async_get(hass).async_create("Living Room")
+        dr.async_get(hass).async_update_device(entity.device_id, area_id=room.id)
+
+        await hass.services.async_call(
+            "switch", "turn_off", {"area_id": room.id}, blocking=True
+        )
+        await hass.async_block_till_done()
+
+        mock_set_paused.assert_not_awaited()
 
 
 async def test_ssid_switch_exposes_vlan_and_interface_attributes(

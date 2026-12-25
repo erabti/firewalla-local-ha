@@ -24,7 +24,11 @@ Resolve conflicts by preserving:
 - merge-patch handling that preserves redacted network configuration fields
   and never writes the `[redacted]` placeholder
 - the explicit exclusion of shell, credential, firmware, migration, reboot,
-  and shutdown commands
+  shutdown, and `fwapc` commands from the generic admin services
+- the two restart services, which only a signed-in administrator can call
+  ([how](ADMIN_CONTROL.md#restarts))
+- `hourblock: 24` in the network read, and the usage report's preference for
+  the box's own per-device counters
 
 Do not add a newly discovered command to the allowlist until its live Firewalla
 handler, message type, target, input shape, and effect are confirmed.
@@ -64,6 +68,9 @@ local protocol independently of the Home Assistant repository.
    - `get_admin_capabilities`
    - one small `admin_read`
    - one `admin_execute` dry run
+   - `restart_box` and `restart_access_point` with their default dry run
+   - `get_network_segment_usage`: `metadata.provenance.devices.source` is
+     `direct`
 7. Check Home Assistant logs for `firewalla_local` errors or new warnings.
 
 If acceptance fails, reinstall the prior fork release through HACS and restart

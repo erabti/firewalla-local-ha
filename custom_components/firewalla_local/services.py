@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Coroutine, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from datetime import UTC, datetime, tzinfo
+from functools import partial
 from ipaddress import AddressValueError, IPv4Address, IPv4Network
 from typing import Any, cast
 
@@ -17,6 +18,7 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 from homeassistant.util.json import JsonObjectType, JsonValueType
 
@@ -30,6 +32,7 @@ from .const import (
     SERVICE_ADMIN_READ,
     SERVICE_ADMIN_ROLLBACK_NETWORK_CONFIG,
     SERVICE_DELETE_HOST,
+    SERVICE_FIELD_ACCESS_POINT_ID,
     SERVICE_FIELD_ADMIN_ITEM,
     SERVICE_FIELD_ADMIN_TARGET,
     SERVICE_FIELD_ADMIN_VALUE,
@@ -85,6 +88,8 @@ from .const import (
     SERVICE_GET_WAN_EVENTS,
     SERVICE_GET_WIRELESS_STATUS,
     SERVICE_PAUSE_RULE,
+    SERVICE_RESTART_ACCESS_POINT,
+    SERVICE_RESTART_BOX,
     SERVICE_RESUME_RULE,
     SERVICE_RUN_INTERNET_SPEED_TEST,
     SERVICE_SET_HOST_DEVICE_TYPE,
@@ -95,6 +100,8 @@ from .const import (
     SERVICE_SET_HOST_NOTIFY_WHEN_NEXT_ONLINE,
     SERVICE_SET_SSID_PAUSED,
     SERVICE_WAKE_HOST,
+    TRANS_KEY_EXCEPTION_ACCESS_POINT_NOT_FOUND,
+    TRANS_KEY_EXCEPTION_ACCESS_POINT_REQUIRED,
     TRANS_KEY_EXCEPTION_ADMIN_EXECUTE_FAILED,
     TRANS_KEY_EXCEPTION_ADMIN_READ_FAILED,
     TRANS_KEY_EXCEPTION_ADMIN_VALIDATION_FAILED,
@@ -126,6 +133,9 @@ from .const import (
     TRANS_KEY_EXCEPTION_NETWORK_SELECTOR_CONFLICT,
     TRANS_KEY_EXCEPTION_NETWORK_USAGE_WINDOW_REQUIRED,
     TRANS_KEY_EXCEPTION_PAUSE_RULE_TIMING_CONFLICT,
+    TRANS_KEY_EXCEPTION_RESTART_CONFIRM_REQUIRED,
+    TRANS_KEY_EXCEPTION_RESTART_FAILED,
+    TRANS_KEY_EXCEPTION_RESTART_USER_REQUIRED,
     TRANS_KEY_EXCEPTION_RESUME_AT_IN_PAST,
     TRANS_KEY_EXCEPTION_RULE_TARGET_NOT_FOUND,
     TRANS_KEY_EXCEPTION_RUN_INTERNET_SPEED_TEST_FAILED,
@@ -167,6 +177,7 @@ from .managers.admin_manager import (
     ADMIN_READ_ITEMS,
     ADMIN_SET_ITEMS,
 )
+from .managers.wireless_manager import FirewallaAccessPoint
 from .models import (
     FirewallaGroupRuntime,
     FirewallaHostRuntime,
@@ -275,6 +286,19 @@ ADMIN_ROLLBACK_NETWORK_CONFIG_SCHEMA = vol.Schema(
         vol.Optional(SERVICE_FIELD_CONFIG_ENTRY_ID): cv.string,
         vol.Optional(SERVICE_FIELD_CONFIG_ENTRY_NAME): cv.string,
     }
+)
+
+RESTART_BOX_SCHEMA = vol.Schema(
+    {
+        vol.Optional(SERVICE_FIELD_DRY_RUN, default=True): cv.boolean,
+        vol.Optional(SERVICE_FIELD_CONFIRM, default=False): cv.boolean,
+        vol.Optional(SERVICE_FIELD_CONFIG_ENTRY_ID): cv.string,
+        vol.Optional(SERVICE_FIELD_CONFIG_ENTRY_NAME): cv.string,
+    }
+)
+
+RESTART_ACCESS_POINT_SCHEMA = RESTART_BOX_SCHEMA.extend(
+    {vol.Optional(SERVICE_FIELD_ACCESS_POINT_ID): cv.string}
 )
 
 GET_HOST_NAME_MAPPING_SCHEMA = vol.Schema(
@@ -550,6 +574,11 @@ _USAGE_HISTORY_REQUEST_SCOPE_HOST = "host"
 _USAGE_HISTORY_REQUEST_SCOPE_TAG = "tag"
 
 
+def _is_loaded(entry: FirewallaConfigEntry) -> bool:
+    """Return whether the entry finished its setup; until then it has no data."""
+    return getattr(entry, "runtime_data", None) is not None
+
+
 def _get_loaded_entry(
     hass: HomeAssistant,
     *,
@@ -560,7 +589,7 @@ def _get_loaded_entry(
     loaded_entries = [
         entry
         for entry in hass.config_entries.async_entries(DOMAIN)
-        if entry.runtime_data is not None
+        if _is_loaded(entry)
     ]
 
     if entry_id:
@@ -572,7 +601,7 @@ def _get_loaded_entry(
             raise _service_validation_error(
                 translation_key=TRANS_KEY_EXCEPTION_WRONG_INTEGRATION_ENTRY,
             )
-        if entry.runtime_data is None:
+        if not _is_loaded(entry):
             raise _service_validation_error(
                 translation_key=TRANS_KEY_EXCEPTION_CONFIG_ENTRY_NOT_LOADED,
             )
@@ -594,6 +623,11 @@ def _get_loaded_entry(
 
     if len(loaded_entries) == 1:
         return cast(FirewallaConfigEntry, loaded_entries[0])
+
+    if not loaded_entries:
+        raise _service_validation_error(
+            translation_key=TRANS_KEY_EXCEPTION_CONFIG_ENTRY_NOT_LOADED,
+        )
 
     raise _service_validation_error(
         translation_key=TRANS_KEY_EXCEPTION_MULTIPLE_ENTRIES_LOADED,
@@ -2492,8 +2526,16 @@ def _serialize_network_segment_usage(
         window=window,
     )
     include_series = "series" in applied_include
-    device_rows = view.activity_hosts or tuple(
+    counted_hosts = tuple(
         host for host in view.hosts if _network_host_has_activity(host)
+    )
+    # The box's own counters add up to the network's total; the flows it lists
+    # are only the largest ones, so they stand in only when it counted nothing.
+    devices_counted = any(
+        host.download_bytes or host.upload_bytes for host in counted_hosts
+    )
+    device_rows = (
+        counted_hosts if devices_counted else view.activity_hosts or counted_hosts
     )
     serialized_top_download_hosts: list[JsonValueType] = [
         _serialize_network_host_ranking(host)
@@ -2557,7 +2599,7 @@ def _serialize_network_segment_usage(
         ),
     ]
     if serialized_devices:
-        if view.activity_hosts:
+        if view.activity_hosts and not devices_counted:
             provenance_items.append(
                 FirewallaReportProvenance(
                     section="devices",
@@ -2578,8 +2620,8 @@ def _serialize_network_segment_usage(
                     source="direct",
                     source_field="hosts",
                     note=(
-                        "Per-device totals come from the direct network "
-                        "interface payload"
+                        "Per-device totals are the box's own counters for the "
+                        "last 24 hours, whatever the selected window"
                     ),
                 )
             )
@@ -3204,6 +3246,118 @@ async def _async_handle_run_internet_speed_test(call: ServiceCall) -> JsonObject
         },
         "command_response": cast(JsonObjectType, command_response),
     }
+
+
+def _resolve_requested_access_point(
+    entry: FirewallaConfigEntry,
+    *,
+    access_point_id: str | None,
+) -> FirewallaAccessPoint:
+    """Return the requested access point, or the only one when none is named."""
+    access_points = entry.runtime_data.wireless_manager.get_access_points()
+    if access_point_id is not None:
+        access_points = tuple(
+            access_point
+            for access_point in access_points
+            if access_point.asset_id.casefold() == access_point_id.casefold()
+        )
+    if not access_points:
+        raise _service_validation_error(
+            translation_key=TRANS_KEY_EXCEPTION_ACCESS_POINT_NOT_FOUND,
+        )
+    if len(access_points) > 1:
+        raise _service_validation_error(
+            translation_key=TRANS_KEY_EXCEPTION_ACCESS_POINT_REQUIRED,
+        )
+    return access_points[0]
+
+
+async def _async_run_restart(
+    call: ServiceCall,
+    entry: FirewallaConfigEntry,
+    *,
+    target: FirewallaReportTarget,
+    restart: Callable[[], Awaitable[bool]],
+) -> JsonObjectType:
+    """Plan one restart, or send it once when it is confirmed."""
+    dry_run = cast(bool, call.data[SERVICE_FIELD_DRY_RUN])
+    answered: bool | None = None
+    if not dry_run:
+        if not cast(bool, call.data[SERVICE_FIELD_CONFIRM]):
+            raise _service_validation_error(
+                translation_key=TRANS_KEY_EXCEPTION_RESTART_CONFIRM_REQUIRED,
+            )
+        LOGGER.warning(
+            "Restarting the %s %s for the Home Assistant user %s",
+            target.kind.replace("_", " "),
+            target.name or target.id,
+            call.context.user_id,
+        )
+        try:
+            answered = await restart()
+        except FirewallaApiError as err:
+            _raise_runtime_service_error(
+                err,
+                log_message=f"Failed to restart the {target.kind}",
+                translation_key=TRANS_KEY_EXCEPTION_RESTART_FAILED,
+            )
+    return {
+        "config_entry_id": entry.entry_id,
+        "target": _serialize_report_target(target),
+        "dry_run": dry_run,
+        "executed": not dry_run,
+        "answered": answered,
+    }
+
+
+def _get_restart_entry(call: ServiceCall) -> FirewallaConfigEntry:
+    """Return the entry to restart for, only for a signed-in person's request.
+
+    Home Assistant has already refused every login that is not an administrator,
+    but it lets a call without a login through: an automation, a voice request.
+    """
+    if call.context.user_id is None:
+        raise _service_validation_error(
+            translation_key=TRANS_KEY_EXCEPTION_RESTART_USER_REQUIRED,
+        )
+    return _get_loaded_entry(
+        call.hass,
+        entry_id=call.data.get(SERVICE_FIELD_CONFIG_ENTRY_ID),
+        entry_name=call.data.get(SERVICE_FIELD_CONFIG_ENTRY_NAME),
+    )
+
+
+async def _async_handle_restart_box(call: ServiceCall) -> JsonObjectType:
+    """Plan or run one restart of the box."""
+    entry = _get_restart_entry(call)
+    return await _async_run_restart(
+        call,
+        entry,
+        target=FirewallaReportTarget(kind="box", name=entry.title),
+        restart=entry.runtime_data.integration_manager.async_restart_box,
+    )
+
+
+async def _async_handle_restart_access_point(call: ServiceCall) -> JsonObjectType:
+    """Plan or run one restart of an access point."""
+    entry = _get_restart_entry(call)
+    access_point = _resolve_requested_access_point(
+        entry,
+        access_point_id=cast(str | None, call.data.get(SERVICE_FIELD_ACCESS_POINT_ID)),
+    )
+    return await _async_run_restart(
+        call,
+        entry,
+        target=FirewallaReportTarget(
+            kind="access_point",
+            id=access_point.asset_id,
+            name=access_point.name,
+        ),
+        restart=partial(
+            entry.runtime_data.wireless_manager.async_restart_access_point,
+            access_point.asset_id,
+        ),
+    )
 
 
 async def _async_handle_wake_host(call: ServiceCall) -> JsonObjectType:
@@ -4455,6 +4609,18 @@ _SERVICE_REGISTRATIONS: tuple[FirewallaServiceRegistration, ...] = (
         SupportsResponse.ONLY,
     ),
     (
+        SERVICE_RESTART_BOX,
+        _async_handle_restart_box,
+        RESTART_BOX_SCHEMA,
+        SupportsResponse.OPTIONAL,
+    ),
+    (
+        SERVICE_RESTART_ACCESS_POINT,
+        _async_handle_restart_access_point,
+        RESTART_ACCESS_POINT_SCHEMA,
+        SupportsResponse.OPTIONAL,
+    ),
+    (
         SERVICE_GET_RUNTIME_INVENTORY,
         _async_handle_get_runtime_inventory,
         GET_RUNTIME_INVENTORY_SCHEMA,
@@ -4588,6 +4754,10 @@ _SERVICE_REGISTRATIONS: tuple[FirewallaServiceRegistration, ...] = (
     ),
 )
 
+# Home Assistant refuses these to every login that is not an administrator, also
+# through a script or a button that login pressed.
+_ADMINISTRATOR_SERVICES = frozenset({SERVICE_RESTART_BOX, SERVICE_RESTART_ACCESS_POINT})
+
 
 def _async_register_service(
     hass: HomeAssistant,
@@ -4601,7 +4771,12 @@ def _async_register_service(
     if hass.services.has_service(DOMAIN, service):
         return
 
-    hass.services.async_register(
+    register: Callable[..., None] = (
+        partial(async_register_admin_service, hass)
+        if service in _ADMINISTRATOR_SERVICES
+        else hass.services.async_register
+    )
+    register(
         DOMAIN,
         service,
         handler,
